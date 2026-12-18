@@ -25,6 +25,7 @@ Join our Minecraft SMP's Discord Server that uses this mod:
 - [Vanilla Effects Are Nerfed](#vanilla-effects-are-nerfed)
 - [The King System](#the-king-system)
 - [Locator Bar & Brew Timer](#locator-bar--brew-timer)
+- [Activity Log](#activity-log)
 - [Commands](#commands)
 - [Recipes](#recipes)
 - [Brewing](#brewing)
@@ -45,6 +46,7 @@ Join our Minecraft SMP's Discord Server that uses this mod:
 - **A King system** that tracks who holds each Level III effect. Kings get special particle effects, an announcement when crowned, and lose their throne on death.
 - **A `/kings` menu** that shows the current holders of each throne.
 - **Live waypoints on the locator bar** for every active brew, with a **timer above each icon** showing time remaining.
+- **An activity log** that records every effect granted, downgraded, or lost, every King crowned or dethroned, and every death that took an Eternal effect.
 - **Version checking** — clients with the wrong mod version are told exactly which version to install.
 
 Both items are **fireproof**, so dying in lava won't destroy them.
@@ -86,7 +88,7 @@ Each effect has three levels. Higher levels **replace** lower ones — they don'
 
 All four effects are **permanent** once acquired.
 
-**Vanilla versions of these effects are blocked** while you have the Eternal equivalent. You cannot stack vanilla Speed with Eternal Speed, for example — the mod silently cancels the vanilla effect and tells you why.
+**Vanilla versions of these effects are blocked** while you have the Eternal equivalent. You cannot stack vanilla Speed with Eternal Speed, for example — the mod cancels the vanilla effect and shows you *"You already have Eternal Speed — normal Speed has no effect."* This works for potions, splash potions, lingering potions, golden apples, beacons, and `/effect give`.
 
 ---
 
@@ -117,15 +119,15 @@ Each effect has exactly **one throne** at Level III. Only one player can be King
 
 ### Losing Your Throne
 
-- **You die.** Your throne empties, your effects are removed, and you drop an Eternal Shard.
-- **An OP dethrones you** with `/eternal king dethrone`.
+- **You die.** Your throne empties, your effects are removed, and you drop an Eternal Shard. The server announces *"The King of Eternal X (Player) has fallen. The throne is empty."*
+- **An OP dethrones you** with `/eternal king dethrone`. The server announces *"The throne of Eternal X sits empty once more."*
 - **Someone else crowns themselves** using `/eternal king crown` (this dethrones the current King).
 
 ### When You're King
 
 - You get a **crown particle effect** above your head.
 - Your HUD effect shows `Eternal Speed III` (or whichever effect you hold).
-- The server broadcasts a message to everyone when you're crowned.
+- The server broadcasts a `[Server]` message to everyone when you're crowned.
 - If you fill all four thrones alone, the server makes a special announcement.
 
 ### Offline Kings
@@ -154,6 +156,27 @@ Every brewing stand currently brewing an Eternal Potion shows up on the **locato
 ### Why it matters
 
 The 10-minute brew locks you in place. Anyone tracking the server can see where you are. The locator bar tells you — and everyone else — exactly how long you have until the potion is ready and where to hunt or defend.
+
+---
+
+## Activity Log
+
+Every Eternal event is recorded — who gained an effect, who lost one, who got crowned, who got dethroned, who died and lost what. OPs can read and clear the log with `/eternal log activity`.
+
+### Viewing the log
+
+| Command | What it does |
+|---|---|
+| `/eternal log current [player]` | Shows the eternal effects a player currently has. Defaults to yourself. |
+| `/eternal log activity [count]` | Shows the last 20 entries, or the last `<count>` entries (max 200). |
+| `/eternal log activity clear` | Wipes the log. |
+
+Each entry is timestamped in `YYYY-MM-DD HH:MM:SS` format and looks like:
+[2026-12-18 14:30:45] Osaidii was killed by Steve and lost effect speed 1
+[2026-12-18 14:31:02] Steve got eternal effect regeneration 1
+
+
+The log is capped at 200 entries (oldest dropped first) and **persists across restarts**.
 
 ---
 
@@ -186,13 +209,21 @@ All `/eternal` commands require **OP** (permission level 2).
 | Command | What it does |
 |---|---|
 | `/eternal king crown <player> <effect>` | Force-crowns a player. Dethrones the current King if any. |
-| `/eternal king dethrone <effect>` | Removes the King of an effect. They drop to Level II. |
+| `/eternal king dethrone <effect>` | Removes the King of an effect. They drop to Level II. Broadcasts a throne-empty announcement to all players. |
 
 ### Item Commands
 
 | Command | What it does |
 |---|---|
 | `/eternal item <player> <shard\|potion> <quantity>` | Grants the target 1 to 64 of either Eternal item. |
+
+### Log Commands
+
+| Command | What it does |
+|---|---|
+| `/eternal log current [player]` | Shows a player's current eternal effects. |
+| `/eternal log activity [count]` | Shows the last `<count>` entries of the activity log (max 200). |
+| `/eternal log activity clear` | Wipes the activity log. |
 
 **Effect names accepted:** `speed`, `regeneration` (or `regen`), `resistance` (or `resis`), `strength`.
 
@@ -239,7 +270,7 @@ Brewing an Eternal Potion is not like vanilla brewing.
 
 - The brewing stand is **locked**. Nobody can open it, take items out, insert items, or break the block.
 - All potions in the three slots are **consolidated to the center slot** at the start of the brew. If you put potions in multiple slots, the extras are discarded.
-- A server-wide message announces the brew when it starts.
+- A `[Server]` broadcast in pink announces the brew when it starts, and again when it stops.
 - A waypoint appears on the **locator bar** for everyone, with a live timer counting down.
 - You cannot remove the shard mid-brew.
 
@@ -257,8 +288,8 @@ The shard is consumed. The potion becomes **The Eternal Potion**. Take it out an
 
 Your Eternal effects are protected against most ways of losing them:
 
-- **Milk** doesn't remove Eternal effects. You keep them after drinking.
-- **Totems of Undying** don't just save you — they preserve your Eternal effects on pop.
+- **Milk** doesn't remove Eternal effects. You keep them after drinking. (The `/effect clear` admin command still does — that's intentional.)
+- **Totems of Undying** don't just save you — they preserve your Eternal effects on pop, at the correct level.
 - **Admin `/effect clear`** on you does remove Eternal effects. That's intentional.
 - **Death** removes your Eternal effects, but a shard is **always** dropped where you died. Both Eternal items are fireproof, so lava and fire don't destroy them. Only the void can lose the drop.
 
@@ -276,13 +307,14 @@ Vanilla Speed, Regeneration, Resistance, and Strength are **blocked** while you 
 - **Watch the locator bar.** Every active brew shows up there with a live timer. If you see a brew you didn't start, someone is nearby and vulnerable.
 - **Stay near a brewing stand.** The 10-minute brew locks the stand and announces its position. Enemies will find it. Brew in a secure location.
 - **Vanilla potions are half as strong.** If you're relying on vanilla Speed, Strength, Regen, or Resistance, you're at a disadvantage. Get an Eternal Potion.
+- **Check the activity log.** OPs can see who's been dethroned and how, which is useful for settling disputes after a chaotic fight.
 
 ---
 
 ## FAQ
 
 **Q: Will my effects disappear if I drink milk?**
-A: No. Milk is specifically protected against removing Eternal effects.
+A: No. Milk is specifically protected against removing Eternal effects. They come back the same tick.
 
 **Q: What happens if I die while holding a totem?**
 A: The totem saves you AND preserves all your Eternal effects, including your throne if you're a King.
@@ -313,6 +345,18 @@ A: You'll be disconnected with a message telling you exactly which version to in
 
 **Q: Do I need a recovery compass to see the brew waypoints?**
 A: No. The locator bar is forced on for everyone while the mod is loaded. You'll see brew waypoints without any compass.
+
+**Q: How do I see who's been crowned and dethroned?**
+A: OPs can run `/eternal log activity` to see the last 20 entries. The log records every crown, dethrone, effect gain, effect loss, and kill. It persists across restarts.
+
+**Q: I drank milk and lost my throne?**
+A: That shouldn't happen in the current version. If you see `The throne of Eternal X sits empty once more.` right after drinking milk, please report it as a bug — milk is supposed to preserve Eternal effects, and the throne is supposed to stay with the King.
+
+**Q: Why did my Eternal Regeneration stop working?**
+A: In versions before 1.1.0, regeneration didn't tick — you'd see the icon but not heal. This is fixed in 1.1.0. Update and it will heal every 50 / 25 / 12 ticks as listed.
+
+**Q: The game says "You already have Eternal Speed — normal Speed has no effect" but I want the vanilla effect.**
+A: You can't stack them. The mod blocks vanilla Speed while you have Eternal Speed. Remove Eternal Speed with `/eternal effect take` if you want vanilla speed instead (you usually don't — Eternal Speed is roughly twice as strong).
 
 ---
 

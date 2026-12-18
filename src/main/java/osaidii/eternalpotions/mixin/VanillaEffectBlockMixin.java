@@ -38,6 +38,14 @@ public class VanillaEffectBlockMixin {
         if (shouldBlock(incoming)) cir.setReturnValue(false);
     }
 
+    @Inject(method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
+            at = @At("HEAD"), cancellable = true)
+    private void eternalPotions$blockVanillaAddWithSource(MobEffectInstance incoming,
+                                                          Entity source,
+                                                          CallbackInfoReturnable<Boolean> cir) {
+        if (shouldBlock(incoming)) cir.setReturnValue(false);
+    }
+
     @Inject(method = "forceAddEffect", at = @At("HEAD"), cancellable = true)
     private void eternalPotions$blockVanillaForce(MobEffectInstance incoming,
                                                   Entity source,
@@ -58,8 +66,8 @@ public class VanillaEffectBlockMixin {
             player.sendSystemMessage(
                     Component.translatable(
                             "eternal-potions.effect.vanilla_blocked",
-                            Component.translatable(incoming.getEffect().value().getDescriptionId()),
-                            Component.translatable(eternal.value().getDescriptionId())
+                            Component.translatable(eternal.value().getDescriptionId()),
+                            Component.translatable(incoming.getEffect().value().getDescriptionId())
                     )
             );
         }

@@ -23,9 +23,6 @@ public final class EternalEffects {
 
     private EternalEffects() {}
 
-    public static void initialize() {
-    }
-
     private static Holder<MobEffect> register(String name, MobEffect effect) {
         Identifier id = Identifier.fromNamespaceAndPath(EternalPotions.MOD_ID, name);
         Registry.register(BuiltInRegistries.MOB_EFFECT, id, effect);
@@ -118,10 +115,14 @@ public final class EternalEffects {
         }
 
         @Override
+        public boolean shouldApplyEffectTickThisTick(int duration, int amplifier) {
+            int interval = 50 >> amplifier;
+            return interval <= 0 || duration % interval == 0;
+        }
+
+        @Override
         public boolean applyEffectTick(ServerLevel level, LivingEntity entity, int amplifier) {
-            // Vanilla Regeneration: heals every 50 >> amplifier ticks.
-            int interval = Math.max(1, 50 >> amplifier);
-            if (entity.tickCount % interval == 0 && entity.getHealth() < entity.getMaxHealth()) {
+            if (entity.getHealth() < entity.getMaxHealth()) {
                 entity.heal(1.0F);
             }
             return true;

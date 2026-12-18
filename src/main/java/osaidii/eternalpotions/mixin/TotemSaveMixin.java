@@ -26,12 +26,14 @@ import java.util.List;
 @Mixin(LivingEntity.class)
 public class TotemSaveMixin {
 
-    private static final List<Holder<MobEffect>> ETERNAL_EFFECTS = List.of(
-            EternalEffects.ETERNAL_SPEED,
-            EternalEffects.ETERNAL_REGENERATION,
-            EternalEffects.ETERNAL_RESISTANCE,
-            EternalEffects.ETERNAL_STRENGTH
-    );
+    private static List<Holder<MobEffect>> eternalEffects() {
+        return List.of(
+                EternalEffects.ETERNAL_SPEED,
+                EternalEffects.ETERNAL_REGENERATION,
+                EternalEffects.ETERNAL_RESISTANCE,
+                EternalEffects.ETERNAL_STRENGTH
+        );
+    }
 
     @Unique
     private List<MobEffectInstance> eternalPotions$savedEternalEffects = null;
@@ -42,7 +44,7 @@ public class TotemSaveMixin {
         LivingEntity self = (LivingEntity)(Object) this;
         List<MobEffectInstance> saved = new ArrayList<>(4);
 
-        for (Holder<MobEffect> effect : ETERNAL_EFFECTS) {
+        for (Holder<MobEffect> effect : eternalEffects()) {
             MobEffectInstance inst = self.getEffect(effect);
             if (inst != null) {
                 saved.add(new MobEffectInstance(inst));
@@ -63,6 +65,7 @@ public class TotemSaveMixin {
 
         LivingEntity self = (LivingEntity)(Object) this;
         for (MobEffectInstance inst : saved) {
+            self.removeEffect(inst.getEffect());
             self.addEffect(inst);
         }
     }

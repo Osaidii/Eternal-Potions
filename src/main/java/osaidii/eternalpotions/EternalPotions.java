@@ -36,6 +36,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.NameAndId;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -55,6 +56,9 @@ import osaidii.eternalpotions.network.EternalNetworking;
 import osaidii.eternalpotions.network.KingsDataPayload;
 
 import java.net.URI;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -130,8 +134,6 @@ public class EternalPotions implements ModInitializer {
 
 	private static final Map<UUID, BlockPos> STAND_START_RETRY = new HashMap<>();
 
-	private static boolean allThronesAnnounced = false;
-
 	public static MobEffectInstance eternalInstance(Holder<MobEffect> effect, int amplifier) {
 		return new MobEffectInstance(
 				effect,
@@ -156,7 +158,6 @@ public class EternalPotions implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
-		EternalEffects.initialize();
 		ModItems.initialize();
 		EternalNetworking.register();
 
@@ -199,9 +200,10 @@ public class EternalPotions implements ModInitializer {
 		});
 
 		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
-			ServerPlayer player = handler.getPlayer();
-			EternalState state = getState(server);
-			String currentName = player.getName().getString();
+    		ServerPlayer player = handler.getPlayer();
+
+    		EternalState state = getState(server);
+    		String currentName = player.getName().getString();
 
 			for (Holder<MobEffect> effect : BIG_FOUR) {
 				String effectId = effect.value().getDescriptionId();
@@ -231,11 +233,20 @@ public class EternalPotions implements ModInitializer {
 			EternalState state = getState(server);
 
 			boolean hadEternalEffect = false;
+			Entity killer = damageSource.getEntity();
+			String killerName = killer != null ? killer.getName().getString() : null;
+
 			for (Holder<MobEffect> effect : BIG_FOUR) {
-				if (player.getEffect(effect) != null) {
-					hadEternalEffect = true;
-					break;
-				}
+				MobEffectInstance inst = player.getEffect(effect);
+				if (inst == null) continue;
+				hadEternalEffect = true;
+				int lvl = inst.getAmplifier() + 1;
+				String msg = (killerName != null)
+						? player.getName().getString() + " was killed by " + killerName
+								+ " and lost effect " + logName(effect) + " " + lvl
+						: player.getName().getString() + " died and lost effect "
+								+ logName(effect) + " " + lvl;
+				state.addLog(msg);
 			}
 
 			for (Holder<MobEffect> effect : BIG_FOUR) {
@@ -472,7 +483,7 @@ public class EternalPotions implements ModInitializer {
 				state.removeKing(effectId);
 				server.getPlayerList().broadcastSystemMessage(
 						Component.translatable("eternal-potions.king.throne_empty", effectName(effect))
-								.withStyle(ChatFormatting.GRAY),
+								.withStyle(ChatFormatting.LIGHT_PURPLE),
 						false
 				);
 				any = true;
@@ -491,11 +502,11 @@ public class EternalPotions implements ModInitializer {
 		}
 
 		if (!allFilled) {
-			allThronesAnnounced = false;
+			state.setAllThronesAnnounced(false);
 			return;
 		}
-		if (allThronesAnnounced) return;
-		allThronesAnnounced = true;
+		if (state.allThronesAnnounced) return;
+		state.setAllThronesAnnounced(true);
 
 		UUID soleHolder = null;
 		boolean oneHolder = true;
@@ -510,13 +521,13 @@ public class EternalPotions implements ModInitializer {
 			if (name == null) name = "?";
 			server.getPlayerList().broadcastSystemMessage(
 					Component.translatable("eternal-potions.king.all_four_single", name)
-							.withStyle(ChatFormatting.GOLD),
+							.withStyle(ChatFormatting.LIGHT_PURPLE),
 					false
 			);
 		} else {
 			server.getPlayerList().broadcastSystemMessage(
 					Component.translatable("eternal-potions.king.all_four_multi")
-							.withStyle(ChatFormatting.GOLD),
+							.withStyle(ChatFormatting.LIGHT_PURPLE),
 					false
 			);
 		}
@@ -527,6 +538,73 @@ public class EternalPotions implements ModInitializer {
 		if (player == null) return true;
 		NameAndId id = new NameAndId(player.getUUID(), player.getName().getString());
 		return source.getServer().getPlayerList().isOp(id);
+	}
+
+	private static String logName(Holder<MobEffect> effect) {
+		Identifier id = BuiltInRegistries.MOB_EFFECT.getKey(effect.value());
+		if (id == null) return "?";
+		String path = id.getPath();
+		return path.startsWith("eternal_") ? path.substring("eternal_".length()) : path;
+	}
+
+	private static int showEternalEffects(CommandSourceStack source, ServerPlayer target) {
+		List<Holder<MobEffect>> present = new ArrayList<>();
+		for (Holder<MobEffect> effect : BIG_FOUR) {
+			if (target.getEffect(effect) != null) present.add(effect);
+		}
+
+		source.sendSuccess(() -> Component.literal(
+				"§6" + target.getName().getString() + "§7's eternal effects:"), false);
+
+		if (present.isEmpty()) {
+			source.sendSuccess(() -> Component.literal("  §8(none)"), false);
+			return 1;
+		}
+
+		for (Holder<MobEffect> effect : present) {
+			MobEffectInstance inst = target.getEffect(effect);
+			if (inst == null) continue;
+			int level = inst.getAmplifier() + 1;
+			Component line = Component.literal("  §e" + logName(effect) + " §7(level " + level + ")");
+			source.sendSuccess(() -> line, false);
+		}
+		return 1;
+	}
+
+	private static int showActivityLog(CommandSourceStack source, int maxEntries) {
+		EternalState state = getState(source.getServer());
+		List<EternalState.LogEntry> log = state.activityLog;
+
+		if (log.isEmpty()) {
+			source.sendSuccess(() -> Component.literal("§7No activity recorded."), false);
+			return 1;
+		}
+
+		int total = log.size();
+		int show = Math.min(maxEntries, total);
+		int from = total - show;
+
+		source.sendSuccess(() -> Component.literal(
+				"§6Activity Log §7(last " + show + " of " + total + "):"), false);
+
+		DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+				.withZone(ZoneId.systemDefault());
+
+		for (int i = from; i < total; i++) {
+			EternalState.LogEntry e = log.get(i);
+			String time = fmt.format(Instant.ofEpochMilli(e.timestamp()));
+			Component line = Component.literal("§8[" + time + "]§r " + e.message());
+			source.sendSuccess(() -> line, false);
+		}
+		return 1;
+	}
+
+	private static int clearActivityLog(CommandSourceStack source) {
+		EternalState state = getState(source.getServer());
+		state.activityLog.clear();
+		state.setDirty();
+		source.sendSuccess(() -> Component.literal("§7Activity log cleared."), false);
+		return 1;
 	}
 
 	private void registerCommands() {
@@ -666,7 +744,8 @@ public class EternalPotions implements ModInitializer {
 																	UUID currentKing = state.getKing(effectId);
 																	if (currentKing != null && currentKing.equals(target.getUUID())) {
 																		ctx.getSource().sendFailure(Component.translatable(
-																				"eternal-potions.command.already_king", effectName(effect)));
+																				"eternal-potions.command.already_king",
+																				target.getName(), effectName(effect)));
 																		return 0;
 																	}
 
@@ -683,10 +762,12 @@ public class EternalPotions implements ModInitializer {
 
 																	state.crownKing(effectId, target.getUUID(), target.getName().getString());
 																	target.addEffect(eternalInstance(effect, 2));
+																	state.addLog(target.getName().getString()
+																			+ " got eternal effect " + logName(effect) + " 3");
 																	server.getPlayerList().broadcastSystemMessage(
 																			Component.translatable("eternal-potions.king.crowned",
 																							target.getName(), effectName(effect))
-																					.withStyle(ChatFormatting.GOLD),
+																					.withStyle(ChatFormatting.LIGHT_PURPLE),
 																			false
 																	);
 																	target.sendSystemMessage(Component.translatable(
@@ -702,6 +783,9 @@ public class EternalPotions implements ModInitializer {
 																}
 
 																target.addEffect(eternalInstance(effect, nextAmplifier));
+																state.addLog(target.getName().getString()
+																		+ " got eternal effect " + logName(effect)
+																		+ " " + (nextAmplifier + 1));
 																String level = nextAmplifier == 0 ? "I" : "II";
 																target.sendSystemMessage(Component.translatable(
 																				"eternal-potions.command.gave_self",
@@ -760,6 +844,9 @@ public class EternalPotions implements ModInitializer {
 																target.removeEffect(effect);
 
 																if (currentAmplifier <= 0) {
+																	state.addLog(target.getName().getString()
+																			+ " lost effect " + logName(effect)
+																			+ " " + (currentAmplifier + 1));
 																	target.sendSystemMessage(Component.translatable(
 																					"eternal-potions.command.removed_self",
 																					effectName(effect))
@@ -769,14 +856,18 @@ public class EternalPotions implements ModInitializer {
 																			effectName(effect), target.getName()), true);
 																} else {
 																	target.addEffect(eternalInstance(effect, currentAmplifier - 1));
+																	String oldLevel = currentAmplifier == 1 ? "II" : "III";
 																	String newLevel = (currentAmplifier - 1) == 0 ? "I" : "II";
+																	state.addLog(target.getName().getString()
+																			+ "'s effect " + logName(effect)
+																			+ " downgraded from " + oldLevel + " to " + newLevel);
 																	target.sendSystemMessage(Component.translatable(
 																					"eternal-potions.command.effect_take.downgraded_self",
 																					effectName(effect), newLevel)
 																			.withStyle(ChatFormatting.YELLOW));
 																	ctx.getSource().sendSuccess(() -> Component.translatable(
 																			"eternal-potions.command.effect_take.downgraded",
-																			effectName(effect), newLevel, target.getName()), true);
+																			target.getName(), effectName(effect), newLevel), true);
 																}
 
 																checkThrones(server, state);
@@ -813,11 +904,19 @@ public class EternalPotions implements ModInitializer {
 																String effectId = effect.value().getDescriptionId();
 
 																UUID existingKing = state.getKing(effectId);
-																if (existingKing != null && !existingKing.equals(target.getUUID())) {
+																if (existingKing != null && existingKing.equals(target.getUUID())) {
+																	ctx.getSource().sendFailure(Component.translatable(
+																			"eternal-potions.command.already_king",
+																			target.getName(), effectName(effect)));
+																	return 0;
+																}
+																if (existingKing != null) {
 																	ServerPlayer oldKing = server.getPlayerList().getPlayer(existingKing);
 																	if (oldKing != null) {
 																		oldKing.removeEffect(effect);
 																		oldKing.addEffect(eternalInstance(effect, 1));
+																		state.addLog(oldKing.getName().getString()
+																				+ " was dethroned from " + logName(effect));
 																		oldKing.sendSystemMessage(Component.translatable(
 																						"eternal-potions.command.dethroned_self",
 																						effectName(effect))
@@ -827,10 +926,12 @@ public class EternalPotions implements ModInitializer {
 
 																state.crownKing(effectId, target.getUUID(), target.getName().getString());
 																target.addEffect(eternalInstance(effect, 2));
+																state.addLog(target.getName().getString()
+																		+ " was crowned King of " + logName(effect));
 																server.getPlayerList().broadcastSystemMessage(
 																		Component.translatable("eternal-potions.king.crowned",
 																						target.getName(), effectName(effect))
-																				.withStyle(ChatFormatting.GOLD),
+																				.withStyle(ChatFormatting.LIGHT_PURPLE),
 																		false
 																);
 																checkThrones(server, state);
@@ -869,12 +970,20 @@ public class EternalPotions implements ModInitializer {
 														if (king != null) {
 															king.removeEffect(effect);
 															king.addEffect(eternalInstance(effect, 1));
+															state.addLog(king.getName().getString()
+																	+ " was dethroned from " + logName(effect));
 															king.sendSystemMessage(Component.translatable(
 																			"eternal-potions.command.dethroned_self",
 																			effectName(effect))
 																	.withStyle(ChatFormatting.RED));
 														}
 														state.removeKing(effect.value().getDescriptionId());
+														server.getPlayerList().broadcastSystemMessage(
+																Component.translatable("eternal-potions.king.throne_empty",
+																				effectName(effect))
+																		.withStyle(ChatFormatting.LIGHT_PURPLE),
+																false
+														);
 														ctx.getSource().sendSuccess(() -> Component.translatable(
 																"eternal-potions.command.dethroned", effectName(effect)), true);
 														checkThrones(server, state);
@@ -903,9 +1012,10 @@ public class EternalPotions implements ModInitializer {
 																	);
 																	((ServerLevel) target.level()).addFreshEntity(drop);
 																}
+																String itemName = qty == 1 ? "Eternal Shard" : "Eternal Shards";
 																ctx.getSource().sendSuccess(() -> Component.translatable(
 																		"eternal-potions.command.item.gave",
-																		qty, "Eternal Shard", target.getName()), true);
+																		qty, itemName, target.getName()), true);
 																return 1;
 															})
 													)
@@ -926,12 +1036,41 @@ public class EternalPotions implements ModInitializer {
 																	);
 																	((ServerLevel) target.level()).addFreshEntity(drop);
 																}
+																String itemName = qty == 1 ? "Eternal Potion" : "Eternal Potions";
 																ctx.getSource().sendSuccess(() -> Component.translatable(
 																		"eternal-potions.command.item.gave",
-																		qty, "The Eternal Potion", target.getName()), true);
+																		qty, itemName, target.getName()), true);
 																return 1;
 															})
 													)
+											)
+									)
+							)
+
+							.then(Commands.literal("log")
+									.then(Commands.literal("current")
+											.executes(ctx -> {
+												ServerPlayer self = ctx.getSource().getPlayer();
+												if (self == null) {
+													ctx.getSource().sendFailure(Component.literal(
+															"§cSpecify a player when running from console."));
+													return 0;
+												}
+												return showEternalEffects(ctx.getSource(), self);
+											})
+											.then(Commands.argument("player", EntityArgument.player())
+													.executes(ctx -> showEternalEffects(
+															ctx.getSource(), EntityArgument.getPlayer(ctx, "player")))
+											)
+									)
+									.then(Commands.literal("activity")
+											.executes(ctx -> showActivityLog(ctx.getSource(), 20))
+											.then(Commands.argument("count", IntegerArgumentType.integer(1, 200))
+													.executes(ctx -> showActivityLog(
+															ctx.getSource(), IntegerArgumentType.getInteger(ctx, "count")))
+											)
+											.then(Commands.literal("clear")
+													.executes(ctx -> clearActivityLog(ctx.getSource()))
 											)
 									)
 							)
